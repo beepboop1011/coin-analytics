@@ -1,0 +1,46 @@
+# Render Blueprint: https://render.com/docs/blueprint-spec
+# Secrets use `sync: false`, so Render asks for them in the dashboard on first deploy.
+envVarGroups:
+    - name: shitcoin-analytics-shared
+      envVars:
+          - key: NODE_ENV
+            value: production
+          - key: DATABASE_SSL
+            value: "true"
+
+services:
+    # Collection job: runs once per schedule tick, then exits.
+    - type: cron
+      name: shitcoin-collector
+      runtime: node
+      schedule: "*/15 * * * *" # every 15 minutes (UTC)
+      # --include=dev: tsc/typescript are devDependencies, and NODE_ENV=production would skip them
+      buildCommand: npm ci --include=dev && npm run build
+      startCommand: npm run collect
+      envVars:
+          - fromGroup: shitcoin-analytics-shared
+          - key: DATABASE_URL
+            sync: false
+          - key: HOLDER_PROVIDER
+            value: birdeye
+          - key: BIRDEYE_API_KEY
+            sync: false
+          - key: HELIUS_RPC_URL
+            sync: false
+
+    # API: login + latest-run data.
+    - type: web
+      name: shitcoin-api
+      runtime: node
+      buildCommand: npm ci --include=dev && npm run build
+      startCommand: npm start
+      envVars:
+          - fromGroup: shitcoin-analytics-shared
+          - key: DATABASE_URL
+            sync: false
+          - key: SESSION_SECRET
+            generateValue: true
+          - key: MONGODB_URI
+            sync: false
+          - key: MONGODB_DB
+            value: shitcoin_analytics
