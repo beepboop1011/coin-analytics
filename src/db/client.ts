@@ -15,6 +15,12 @@ export const getPool = (): pg.Pool => {
             ssl: config.db.ssl ? { rejectUnauthorized: false } : undefined,
         })
         pool.on("error", (err) => logger.error("Idle Postgres client error", err))
+        // TIMESTAMPTZ values are always stored as UTC; this makes the session render and do date math
+        // (::date, date_trunc, ...) in UTC too, whatever the server's default time zone is.
+        // pg queues queries per client, so this runs before the connection's first real query.
+        pool.on("connect", (client) => {
+            client.query("SET TIME ZONE 'UTC'").catch((err) => logger.error("Failed to set session time zone", err))
+        })
     }
     return pool
 }

@@ -1,8 +1,8 @@
 import type { Request, RequestHandler } from "express"
 import session from "express-session"
-import MongoStore from "connect-mongo"
-import type { MongoClient } from "mongodb"
+import connectPgSimple from "connect-pg-simple"
 import { config } from "../config.js"
+import { getPool } from "../db/client.js"
 
 declare module "express-session" {
     interface SessionData {
@@ -13,18 +13,23 @@ declare module "express-session" {
     }
 }
 
-/** Sessions are stored in Mongo so they survive restarts/deploys and work across multiple instances. */
-export const createSessionMiddleware = (client: MongoClient): RequestHandler => {
+const PgStore = connectPgSimple(session)
+
+/**
+ * Sessions are stored in Postgres (`sessions` table, created by migrate) so they survive
+ * restarts/deploys and work across multiple instances. Expired rows are pruned periodically.
+ */
+export const createSessionMiddleware = (): RequestHandler => {
     const ttlSeconds = config.server.sessionTtlHours * 60 * 60
     return session({
         name: "sid",
         secret: config.server.sessionSecret,
         resave: false,
         saveUninitialized: false, // no cookie/DB row until someone actually logs in
-        store: MongoStore.create({
-            client,
-            dbName: config.mongo.dbName,
-            collectionName: config.mongo.sessionsCollection,
+        store: new PgStore({
+            pool: getPool(),
+            tableName: "sessions",
+            createTableIfMissing: false,
             ttl: ttlSeconds,
         }),
         cookie: {

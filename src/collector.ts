@@ -2,7 +2,7 @@ import { config } from "./config.js"
 import { DexScreenerClient } from "./dexscreener/client.js"
 import { discoverCandidates } from "./dexscreener/discovery.js"
 import { aggregateByToken, rankTokens } from "./dexscreener/aggregate.js"
-import type { HolderProvider } from "./holders/index.js"
+import type { HolderCounts, HolderProvider } from "./holders/index.js"
 import { repository, type RunStats } from "./db/repository.js"
 import { mapWithConcurrency } from "./lib/concurrency.js"
 import { logger } from "./lib/logger.js"
@@ -29,7 +29,7 @@ export const runCollection = async ({ dex, holders }: CollectorDeps): Promise<Ru
 
     const holderCounts = await mapWithConcurrency(top, config.holders.concurrency, async (t) => {
         try {
-            return await holders.getHolderCount(t.token.address)
+            return await holders.getHolderCount(t.token.address, num(t.primaryPair.priceUsd))
         } catch (err) {
             logger.warn(`Holder count failed for ${t.token.symbol} (${t.token.address}): ${(err as Error).message}`)
             return null
@@ -53,7 +53,12 @@ export const runCollection = async ({ dex, holders }: CollectorDeps): Promise<Ru
     }
 }
 
-const toSnapshot = (t: TokenMarketData, rank: number, holderCount: number | null, capturedAt: Date): TokenSnapshot => {
+const toSnapshot = (
+    t: TokenMarketData,
+    rank: number,
+    holders: HolderCounts | null,
+    capturedAt: Date,
+): TokenSnapshot => {
     const p = t.primaryPair
     return {
         capturedAt,
@@ -86,7 +91,8 @@ const toSnapshot = (t: TokenMarketData, rank: number, holderCount: number | null
         sellsH6: p.txns?.h6?.sells ?? null,
         buysH24: p.txns?.h24?.buys ?? null,
         sellsH24: p.txns?.h24?.sells ?? null,
-        holderCount,
+        holderCount: holders?.total ?? null,
+        trueHolderCount: holders?.trueCount ?? null,
         boostAmount: t.boostAmount,
         pairCreatedAt: p.pairCreatedAt ? new Date(p.pairCreatedAt) : null,
     }

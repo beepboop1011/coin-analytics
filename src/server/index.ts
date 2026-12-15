@@ -1,7 +1,6 @@
 import { config, SESSION_SECRET_PLACEHOLDER } from "../config.js"
 import { migrate } from "../db/migrate.js"
 import { closePool } from "../db/client.js"
-import { connectMongo, closeMongo } from "../mongo/client.js"
 import { logger } from "../lib/logger.js"
 import { createApp } from "./app.js"
 
@@ -11,8 +10,7 @@ const main = async (): Promise<void> => {
     }
 
     await migrate() // idempotent; ensures tables exist even before the first cron run
-    const mongo = await connectMongo()
-    const app = createApp({ mongo })
+    const app = createApp()
 
     const server = app.listen(config.server.port, () => {
         logger.info(`Server listening on port ${config.server.port}`)
@@ -21,7 +19,7 @@ const main = async (): Promise<void> => {
     const shutdown = (signal: string): void => {
         logger.info(`Received ${signal}, shutting down`)
         server.close(async () => {
-            await Promise.allSettled([closeMongo(), closePool()])
+            await closePool().catch(() => {})
             process.exit(0)
         })
         // Don't hang forever on lingering keep-alive connections.
@@ -33,6 +31,6 @@ const main = async (): Promise<void> => {
 
 main().catch(async (err) => {
     logger.error("Server failed to start", err)
-    await Promise.allSettled([closeMongo(), closePool()])
+    await closePool().catch(() => {})
     process.exit(1)
 })

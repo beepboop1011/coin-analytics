@@ -1,14 +1,14 @@
 import "dotenv/config"
 
 export type RankMetric = "volume24h" | "marketCap" | "liquidity" | "txns24h"
-export type HolderProviderName = "birdeye" | "helius" | "none"
+export type HolderProviderName = "rpc" | "none"
 
-const str = (name: string, fallback: string): string => {
+const getStrEnv = (name: string, fallback: string): string => {
     const v = process.env[name]
     return v === undefined || v === "" ? fallback : v
 }
 
-const int = (name: string, fallback: number): number => {
+const getIntEnv = (name: string, fallback: number): number => {
     const v = process.env[name]
     if (v === undefined || v === "") return fallback
     const n = Number.parseInt(v, 10)
@@ -16,7 +16,7 @@ const int = (name: string, fallback: number): number => {
     return n
 }
 
-const list = (name: string, fallback: string[]): string[] => {
+const getArrEnv = (name: string, fallback: string[]): string[] => {
     const v = process.env[name]
     if (v === undefined || v === "") return fallback
     return v
@@ -26,7 +26,7 @@ const list = (name: string, fallback: string[]): string[] => {
 }
 
 const oneOf = <T extends string>(name: string, allowed: readonly T[], fallback: T): T => {
-    const v = str(name, fallback)
+    const v = getStrEnv(name, fallback)
     if (!(allowed as readonly string[]).includes(v)) {
         throw new Error(`Env var ${name} must be one of ${allowed.join(", ")}, got "${v}"`)
     }
@@ -43,14 +43,14 @@ const isProduction = process.env.NODE_ENV === "production"
 export const config = {
     db: {
         // TODO: fill in real connection string via .env
-        connectionString: str("DATABASE_URL", "postgres://USER:PASSWORD@HOST:5432/DBNAME"),
-        poolMax: int("DATABASE_POOL_MAX", 10),
-        ssl: str("DATABASE_SSL", "false") === "true",
+        connectionString: getStrEnv("DATABASE_URL", "postgres://USER:PASSWORD@HOST:5432/DBNAME"),
+        poolMax: getIntEnv("DATABASE_POOL_MAX", 10),
+        ssl: getStrEnv("DATABASE_SSL", "false") === "true",
     },
     dexscreener: {
         baseUrl: "https://api.dexscreener.com",
         chainId: "solana",
-        searchQueries: list("DEXSCREENER_SEARCH_QUERIES", [
+        searchQueries: getArrEnv("DEXSCREENER_SEARCH_QUERIES", [
             "SOL",
             "USDC",
             "pump",
@@ -67,44 +67,34 @@ export const config = {
         fastRatePerMinute: 280,
     },
     collector: {
-        topN: int("TOP_N", 100),
+        topN: getIntEnv("TOP_N", 100),
         rankBy: oneOf<RankMetric>("RANK_BY", ["volume24h", "marketCap", "liquidity", "txns24h"], "volume24h"),
-        minLiquidityUsd: int("MIN_LIQUIDITY_USD", 10_000),
-        excludedMints: new Set(list("EXCLUDED_MINTS", [WSOL_MINT, USDC_MINT, USDT_MINT])),
+        minLiquidityUsd: getIntEnv("MIN_LIQUIDITY_USD", 10_000),
+        excludedMints: new Set(getArrEnv("EXCLUDED_MINTS", [WSOL_MINT, USDC_MINT, USDT_MINT])),
         // Tokens tracked in the last N hours are re-checked each run so the universe grows over time.
         recentTokenLookbackHours: 24,
         recentTokenLimit: 500,
     },
     holders: {
-        provider: oneOf<HolderProviderName>("HOLDER_PROVIDER", ["birdeye", "helius", "none"], "birdeye"),
-        concurrency: int("HOLDER_CONCURRENCY", 4),
-        birdeye: {
-            // TODO: fill in real API key via .env
-            apiKey: str("BIRDEYE_API_KEY", "YOUR_BIRDEYE_API_KEY"),
-            baseUrl: "https://public-api.birdeye.so",
-            ratePerMinute: 50,
+        provider: oneOf<HolderProviderName>("HOLDER_PROVIDER", ["rpc", "none"], "rpc"),
+        // getProgramAccounts is heavy; keep parallelism low.
+        concurrency: getIntEnv("HOLDER_CONCURRENCY", 2),
+        rpc: {
+            // TODO: fill in a real Solana RPC URL via .env (must allow getProgramAccounts on the token programs)
+            url: getStrEnv("SOLANA_RPC_URL", "https://YOUR_SOLANA_RPC_HOST/?api-key=YOUR_API_KEY"),
+            ratePerMinute: getIntEnv("SOLANA_RPC_RATE_PER_MINUTE", 120),
+            // Largest single getProgramAccounts response; bigger tokens are paged with Helius's getProgramAccountsV2
+            // instead (null on RPCs without it). Keep under ~500: V8 can't hold a larger response string.
+            maxResponseMb: getIntEnv("HOLDER_MAX_RESPONSE_MB", 64),
         },
-        helius: {
-            // TODO: fill in real RPC URL via .env
-            rpcUrl: str("HELIUS_RPC_URL", "https://mainnet.helius-rpc.com/?api-key=YOUR_HELIUS_API_KEY"),
-            maxPages: int("HELIUS_MAX_PAGES", 20),
-            ratePerMinute: 300,
-        },
-    },
-    mongo: {
-        // TODO: fill in real connection string via .env
-        uri: str("MONGODB_URI", "mongodb+srv://USER:PASSWORD@HOST/?retryWrites=true&w=majority"),
-        dbName: str("MONGODB_DB", "shitcoin_analytics"),
-        passwordsCollection: str("MONGODB_PASSWORDS_COLLECTION", "passwords"),
-        sessionsCollection: str("MONGODB_SESSIONS_COLLECTION", "sessions"),
     },
     server: {
         isProduction,
-        port: int("PORT", 3000),
+        port: getIntEnv("PORT", 3000),
         // TODO: set a long random value via .env (e.g. `openssl rand -hex 32`)
-        sessionSecret: str("SESSION_SECRET", SESSION_SECRET_PLACEHOLDER),
-        sessionTtlHours: int("SESSION_TTL_HOURS", 24),
-        loginAttemptsPer15Min: int("LOGIN_ATTEMPTS_PER_15_MIN", 10),
+        sessionSecret: getStrEnv("SESSION_SECRET", SESSION_SECRET_PLACEHOLDER),
+        sessionTtlHours: getIntEnv("SESSION_TTL_HOURS", 24),
+        loginAttemptsPer15Min: getIntEnv("LOGIN_ATTEMPTS_PER_15_MIN", 10),
     },
 } as const
 

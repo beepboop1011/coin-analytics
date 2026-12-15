@@ -104,6 +104,8 @@ export interface TokenSnapshot {
     buysH24: number | null
     sellsH24: number | null
     holderCount: number | null
+    /** Holders whose balance is worth more than the USD threshold (default $5) at this snapshot's price. */
+    trueHolderCount: number | null
     boostAmount: number
     pairCreatedAt: Date | null
 }

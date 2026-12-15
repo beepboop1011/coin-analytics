@@ -1,14 +1,13 @@
 import { Router } from "express"
 import { rateLimit } from "express-rate-limit"
-import type { Db } from "mongodb"
 import { config } from "../../config.js"
 import { logger } from "../../lib/logger.js"
-import { findMatchingPassword } from "../../mongo/passwords.js"
+import { findMatchingPassword } from "../../db/passwords.js"
 import { regenerateSession, saveSession } from "../session.js"
 
 const MAX_PASSWORD_LENGTH = 256 // bcrypt only uses 72 bytes anyway; reject absurd inputs early
 
-export const createAuthRouter = (db: Db): Router => {
+export const createAuthRouter = (): Router => {
     const router = Router()
 
     // Brute-force protection: only failed attempts count toward the limit.
@@ -29,7 +28,7 @@ export const createAuthRouter = (db: Db): Router => {
             return
         }
 
-        const match = await findMatchingPassword(db, password)
+        const match = await findMatchingPassword(password)
         if (!match) {
             logger.warn(`Failed login attempt from ${req.ip}`)
             res.status(401).json({ error: "Invalid password" })

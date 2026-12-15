@@ -1,11 +1,12 @@
 /**
- * Adds a login password to Mongo (stored as a bcrypt hash).
+ * Adds a login password to the Postgres `passwords` table (stored as a bcrypt hash).
  *   npm run add-password -- --label "my laptop"
  * You'll be prompted for the password so it doesn't end up in shell history.
  */
 import { createInterface } from "node:readline/promises"
-import { connectMongo, closeMongo, getMongoDb } from "../mongo/client.js"
-import { addPassword } from "../mongo/passwords.js"
+import { closePool } from "../db/client.js"
+import { migrate } from "../db/migrate.js"
+import { addPassword } from "../db/passwords.js"
 
 const MIN_LENGTH = 12
 
@@ -21,8 +22,8 @@ const main = async (): Promise<void> => {
 
     if (password.length < MIN_LENGTH) throw new Error(`Password must be at least ${MIN_LENGTH} characters`)
 
-    const mongo = await connectMongo()
-    const id = await addPassword(getMongoDb(mongo), password, readLabel())
+    await migrate() // idempotent; makes sure the passwords table exists
+    const id = await addPassword(password, readLabel())
     console.log(`Added password ${id}`)
 }
 
@@ -31,4 +32,4 @@ main()
         console.error((err as Error).message)
         process.exitCode = 1
     })
-    .finally(closeMongo)
+    .finally(closePool)

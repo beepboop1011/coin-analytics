@@ -63,6 +63,7 @@ const SNAPSHOT_COLUMNS: [column: string, pick: (s: TokenSnapshot) => unknown][] 
     ["buys_h24", (s) => s.buysH24],
     ["sells_h24", (s) => s.sellsH24],
     ["holder_count", (s) => s.holderCount],
+    ["true_holder_count", (s) => s.trueHolderCount],
     ["boost_amount", (s) => s.boostAmount],
     ["pair_created_at", (s) => s.pairCreatedAt],
 ]

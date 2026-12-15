@@ -1,11 +1,23 @@
 /**
- * Schema: a small `tokens` dimension table + a `token_snapshots` time-series fact table.
+ * Schema: a small `tokens` dimension table + a `token_snapshots` time-series fact table,
+ * plus `collection_runs`, and `passwords` / `sessions` for the API server's login.
  *
  * If the TimescaleDB extension is available, `token_snapshots` becomes a hypertable
  * (time-partitioned chunks, fast range queries) with native compression on older chunks
  * (typically 90%+ space savings). Without Timescale it's a plain Postgres table and still works.
  */
 export const MIGRATIONS: string[] = [
+    // Default the database's time zone to UTC, so other tools (psql, GUIs) also show timestamps in UTC.
+    // Applies to new sessions. Hosted DBs may not allow it; the app sets UTC per connection anyway.
+    `
+        DO $$
+        BEGIN
+            EXECUTE format('ALTER DATABASE %I SET timezone TO ''UTC''', current_database());
+        EXCEPTION WHEN insufficient_privilege THEN
+            RAISE NOTICE 'Skipping database time zone default: %', SQLERRM;
+        END
+        $$
+    `,
     `
         CREATE TABLE IF NOT EXISTS tokens (
             address        TEXT PRIMARY KEY,
@@ -52,12 +64,28 @@ export const MIGRATIONS: string[] = [
             buys_h24             INTEGER,
             sells_h24            INTEGER,
             holder_count         BIGINT,
+            true_holder_count    BIGINT,
             boost_amount         INTEGER NOT NULL DEFAULT 0,
             pair_created_at      TIMESTAMPTZ,
             PRIMARY KEY (token_address, captured_at)
         )
     `,
     `CREATE INDEX IF NOT EXISTS token_snapshots_captured_idx ON token_snapshots (captured_at DESC)`,
+    // true_holder_count was added after the table was first created, and briefly named holder_count_above_usd.
+    // Rename the old column if a database has it, then add the column to databases that have neither.
+    `
+        DO $$
+        BEGIN
+            IF EXISTS (SELECT 1 FROM information_schema.columns
+                        WHERE table_name = 'token_snapshots' AND column_name = 'holder_count_above_usd')
+               AND NOT EXISTS (SELECT 1 FROM information_schema.columns
+                        WHERE table_name = 'token_snapshots' AND column_name = 'true_holder_count') THEN
+                ALTER TABLE token_snapshots RENAME COLUMN holder_count_above_usd TO true_holder_count;
+            END IF;
+        END
+        $$
+    `,
+    `ALTER TABLE token_snapshots ADD COLUMN IF NOT EXISTS true_holder_count BIGINT`,
     // One row per cron invocation, so failed and in-progress runs are visible too.
     // Snapshots from a successful run share its captured_at.
     `
@@ -76,6 +104,25 @@ export const MIGRATIONS: string[] = [
         )
     `,
     `CREATE INDEX IF NOT EXISTS collection_runs_started_idx ON collection_runs (started_at DESC)`,
+    // Login passwords (bcrypt hashes only). Set active = false to revoke one.
+    `
+        CREATE TABLE IF NOT EXISTS passwords (
+            id          BIGSERIAL PRIMARY KEY,
+            hash        TEXT NOT NULL,
+            label       TEXT,
+            active      BOOLEAN NOT NULL DEFAULT true,
+            created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+    `,
+    // express-session store (connect-pg-simple). Column names are fixed by that library.
+    `
+        CREATE TABLE IF NOT EXISTS sessions (
+            sid     VARCHAR PRIMARY KEY,
+            sess    JSON NOT NULL,
+            expire  TIMESTAMPTZ NOT NULL
+        )
+    `,
+    `CREATE INDEX IF NOT EXISTS sessions_expire_idx ON sessions (expire)`,
     // TimescaleDB setup — skipped silently if the extension isn't installed on the server.
     // The semicolons inside this block are required PL/pgSQL syntax, not line-end style.
     `
